@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SDMax POS</title>
+<script src="html5-qrcode.min.js"></script>
+<style>
+:root{--paper:#f6f3ec;--ink:#17202a;--mute:#6b7280;--line:#d9d4c7;--accent:#0b6e4f;--warn:#b42318;--card:#fffdf8}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--paper);color:var(--ink);padding-bottom:calc(130px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;background:var(--ink);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;gap:8px;align-items:center;z-index:5}
+header h1{font-size:17px;margin:0;flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav{display:flex}
+nav button{background:none;border:0;color:#cbd5e1;font-size:14px;padding:6px 9px;border-radius:6px}
+nav button.on{background:#fff;color:var(--ink)}
+main{padding:12px;max-width:560px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.card h2{font-size:16px;margin:0 0 10px}
+#reader{width:100%;border-radius:8px;overflow:hidden}
+button.p{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:16px;font-weight:600;width:100%}
+button.s{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:15px}
+button.d{color:var(--warn)}
+input,textarea,select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;width:100%;background:#fff}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+.row{display:flex;gap:8px;align-items:center}
+.col{flex:1;min-width:0}
+.line{border-bottom:1px dashed var(--line);padding:10px 0}
+.line:last-child{border:0}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:18px}
+.sp{flex:1}
+.mute{color:var(--mute);font-size:14px}
+.tot{display:flex;justify-content:space-between;padding:3px 0}
+.grand{font-size:24px;font-weight:700;border-top:2px solid var(--ink);margin-top:6px;padding-top:8px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center}
+.bar .amt{font-size:22px;font-weight:700}
+#toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:20px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:9;max-width:90%}
+#toast.show{opacity:1}
+.hide{display:none}
+#receipt{display:none}
+@media print{
+  @page{size:80mm auto;margin:3mm}
+  body{background:#fff;padding:0}
+  header,main,.bar,#toast{display:none!important}
+  #receipt{display:block;font:12px/1.4 "Courier New",monospace;color:#000;width:100%}
+  #receipt .r{display:flex;justify-content:space-between;gap:6px}
+  #receipt hr{border:0;border-top:1px dashed #000;margin:5px 0}
+  #receipt .c{text-align:center}
+  #receipt .big{font-size:16px;font-weight:bold}
+  #receipt .tt{font-size:15px;font-weight:bold}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="shopTitle">SDMax</h1>
+  <nav><button id="t1" class="on" onclick="tab(1)">Bill</button><button id="t2" onclick="tab(2)">Items</button><button id="t3" onclick="tab(3)">Settings</button></nav>
+</header>
+<div id="toast"></div>
+
+<!-- BILL -->
+<main id="v1">
+  <div class="card">
+    <div id="reader"></div>
+    <button class="p" id="scanBtn" onclick="toggleScan()">Start scanner</button>
+    <div class="row" style="margin-top:8px">
+      <input id="manual" placeholder="Enter item code manually" onkeydown="if(event.key==='Enter'){addCode(this.value);this.value=''}">
+      <button class="s" onclick="addCode(manual.value);manual.value=''">Add</button>
+    </div>
+  </div>
+  <div class="card" id="cartBox"></div>
+  <div class="card">
+    <div class="row">
+      <span class="sp">Bill discount</span>
+      <input id="bd" type="number" min="0" inputmode="decimal" style="width:90px" value="0" oninput="render()">
+      <select id="bdt" onchange="render()" style="width:70px"><option value="%">%</option><option value="Rs">Rs</option></select>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <span class="sp">Cash received</span>
+      <input id="cash" type="number" min="0" inputmode="decimal" style="width:130px" placeholder="optional" oninput="render()">
+    </div>
+    <div id="sums" style="margin-top:10px"></div>
+  </div>
+</main>
+
+<!-- ITEMS -->
+<main id="v2" class="hide">
+  <div class="card">
+    <h2 id="formTitle">Add new item</h2>
+    <label>Item code (as in the QR / barcode)</label>
+    <input id="nc" autocapitalize="characters" placeholder="e.g. RICE-001">
+    <label>Item name</label>
+    <input id="nn" placeholder="e.g. Samba Rice 1kg">
+    <div class="row">
+      <div class="col"><label>Unit price (Rs)</label><input id="np" type="number" min="0" inputmode="decimal" placeholder="0.00"></div>
+      <div class="col"><label>Default discount (%)</label><input id="nd" type="number" min="0" max="100" inputmode="decimal" placeholder="0"></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="p" onclick="saveItem()" id="saveBtn">Save item</button>
+      <button class="s" id="cancelEdit" onclick="resetForm()" style="display:none">Cancel</button>
+    </div>
+    <p class="mute" style="margin-bottom:0">QR code eke item code eka witharak tiyenna ona. Name, price, discount ethanin gannawa.</p>
+  </div>
+  <div class="card">
+    <h2>Item list <span class="mute" id="itemCount"></span></h2>
+    <input id="search" placeholder="Search by name or code" oninput="renderItems()">
+    <div id="itemList"></div>
+  </div>
+</main>
+
+<!-- SETTINGS -->
+<main id="v3" class="hide">
+  <div class="card">
+    <h2>Shop details (printed on receipt)</h2>
+    <label>Shop name</label><input id="s_name" placeholder="e.g. Perera Super Mart">
+    <label>Address</label><input id="s_addr" placeholder="e.g. 45, Main Street, Kandy">
+    <label>Phone</label><input id="s_tel" inputmode="tel" placeholder="e.g. 077 123 4567">
+    <label>Receipt footer message</label>
+    <textarea id="s_foot" rows="3"></textarea>
+    <label>Next receipt number</label><input id="s_no" type="number" min="1" inputmode="numeric">
+    <label>Paper width</label>
+    <select id="s_w"><option value="58">58 mm (small)</option><option value="80">80 mm (large)</option></select>
+    <button class="p" style="margin-top:14px" onclick="saveSettings()">Save settings</button>
+  </div>
+  <div class="card">
+    <h2>Bluetooth printer</h2>
+    <div class="mute" id="btState">Not connected</div>
+    <button class="p" style="margin-top:10px" onclick="btConnect()">Connect printer</button>
+    <button class="s" style="margin-top:8px;width:100%" onclick="btTest()">Print test page</button>
+    <p class="mute" style="margin-bottom:0">Printer eka on karala, phone eke Bluetooth on karala Connect press karanna. Connect una passe Print bill eka thamai printer ekata yanne. Connect nathnam phone eke normal print dialog eka enawa.</p>
+  </div>
+  <p class="mute" style="text-align:center">SDMax POS · Version 1.01</p>
+</main>
+
+<div class="bar" id="bar">
+  <div class="sp"><div class="mute" id="cnt">0 items</div><div class="amt" id="barTot">Rs 0.00</div></div>
+  <button class="s d" onclick="clearBill()">Clear</button>
+  <button class="p" style="width:auto" onclick="printBill()">Print bill</button>
+</div>
+<div id="receipt"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>'Rs '+(Math.round(n*100)/100).toFixed(2);
+const m2=n=>(Math.round(n*100)/100).toFixed(2);
+const DEF={name:'',addr:'',tel:'',foot:'Thank you for shopping with us!\nPlease come again.',no:1,w:58};
+let items={},cart=[],cfg={...DEF},scanner=null,scanning=false,last={code:'',t:0},editing=null;
+
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function fetchS(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
+function load(){items=fetchS('pos_items',{});cfg={...DEF,...fetchS('pos_cfg',{})};fillSettings();title()}
+function title(){$('shopTitle').textContent=cfg.name||'SDMax'}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),1800)}
+function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator();o.frequency.value=880;o.connect(c.destination);o.start();setTimeout(()=>{o.stop();c.close()},90)}catch(e){}}
+function esc(s){return String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
+function tab(n){[1,2,3].forEach(i=>{$('v'+i).classList.toggle('hide',i!==n);$('t'+i).classList.toggle('on',i===n)});
+  $('bar').classList.toggle('hide',n!==1);if(n!==1)stopScan();if(n===2)renderItems()}
+
+/* settings */
+function fillSettings(){$('s_name').value=cfg.name;$('s_addr').value=cfg.addr;$('s_tel').value=cfg.tel;$('s_foot').value=cfg.foot;$('s_no').value=cfg.no;$('s_w').value=cfg.w}
+function saveSettings(){cfg={name:$('s_name').value.trim(),addr:$('s_addr').value.trim(),tel:$('s_tel').value.trim(),foot:$('s_foot').value.trim()||DEF.foot,no:Math.max(1,parseInt($('s_no').value)||1),w:+$('s_w').value||58};
+  store('pos_cfg',cfg);title();toast('Settings saved')}
+
+/* scanning */
+function parse(txt){
+  txt=txt.trim();
+  try{const j=JSON.parse(txt);if(j&&j.name&&j.price!=null)return{code:String(j.code||j.name),name:j.name,price:+j.price,disc:+j.discount||0}}catch(e){}
+  const key=Object.keys(items).find(k=>k.toLowerCase()===txt.toLowerCase());
+  if(key)return{code:key,...items[key]};
+  if(txt.includes('|')){const [n,p,d]=txt.split('|');if(!isNaN(+p))return{code:n.trim(),name:n.trim(),price:+p,disc:+d||0}}
+  return null}
+function addCode(txt){
+  if(!txt||!txt.trim())return;
+  const it=parse(txt);
+  if(!it){toast('Item not found: '+txt.slice(0,24));return}
+  const ex=cart.find(c=>c.code===it.code&&c.price===it.price);
+  if(ex)ex.qty++;else cart.push({code:it.code,name:it.name,price:it.price,qty:1,disc:it.disc||0});
+  beep();toast('Added: '+it.name);render()}
+async function startScan(){
+  if(typeof Html5Qrcode==='undefined'){toast('Scanner library could not load. Check internet.');return}
+  scanner=scanner||new Html5Qrcode('reader');
+  try{
+    await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:220,height:220}},txt=>{
+      const now=Date.now();if(txt===last.code&&now-last.t<1800)return;last={code:txt,t:now};addCode(txt)},()=>{});
+    scanning=true;$('scanBtn').textContent='Stop scanner'
+  }catch(e){toast('Camera blocked. Allow camera and open via https.')}}
+async function stopScan(){if(scanner&&scanning){try{await scanner.stop()}catch(e){}scanning=false;$('scanBtn').textContent='Start scanner'}}
+function toggleScan(){scanning?stopScan():startScan()}
+
+/* bill */
+function calc(){
+  let gross=0,lineDisc=0;
+  cart.forEach(c=>{const g=c.price*c.qty,d=g*(c.disc/100);gross+=g;lineDisc+=d;c.net=g-d});
+  const sub=gross-lineDisc,v=Math.max(0,+$('bd').value||0);
+  const bill=$('bdt').value==='%'?sub*Math.min(v,100)/100:Math.min(v,sub);
+  return{gross,lineDisc,sub,bill,total:sub-bill,disc:lineDisc+bill}}
+function render(){
+  const k=calc();
+  $('cartBox').innerHTML=cart.length?cart.map((c,i)=>`<div class="line">
+    <div class="row"><b class="sp">${esc(c.name)}</b><span>${fmt(c.net)}</span></div>
+    <div class="row mute"><span class="sp">${fmt(c.price)} × ${c.qty}</span>
+      <span>Disc %</span><input type="number" min="0" max="100" value="${c.disc}" style="width:64px;padding:6px" onchange="cart[${i}].disc=Math.min(100,Math.max(0,+this.value||0));render()"></div>
+    <div class="row" style="margin-top:6px"><div class="qty"><button onclick="qty(${i},-1)">−</button><b>${c.qty}</b><button onclick="qty(${i},1)">+</button></div><span class="sp"></span><button class="s d" onclick="cart.splice(${i},1);render()">Remove</button></div>
+  </div>`).join(''):'<p class="mute" style="text-align:center;margin:8px">No items yet. Scan an item QR code to start the bill.</p>';
+  const cash=parseFloat($('cash').value);
+  let pay='';if(!isNaN(cash)&&cart.length)pay=`<div class="tot"><span>Cash received</span><span>${fmt(cash)}</span></div><div class="tot"><span>${cash>=k.total?'Balance to return':'Still due'}</span><b>${fmt(Math.abs(cash-k.total))}</b></div>`;
+  $('sums').innerHTML=`<div class="tot"><span>Subtotal</span><span>${fmt(k.gross)}</span></div>
+    <div class="tot"><span>Item discounts</span><span>− ${fmt(k.lineDisc)}</span></div>
+    <div class="tot"><span>Bill discount</span><span>− ${fmt(k.bill)}</span></div>
+    <div class="tot grand"><span>Total payable</span><span>${fmt(k.total)}</span></div>${pay}`;
+  $('barTot').textContent=fmt(k.total);
+  $('cnt').textContent=cart.reduce((a,c)=>a+c.qty,0)+' items'}
+function qty(i,d){cart[i].qty+=d;if(cart[i].qty<1)cart.splice(i,1);render()}
+function clearBill(){if(!cart.length)return;if(confirm('Clear the current bill?')){cart=[];$('bd').value=0;$('cash').value='';render()}}
+
+/* items */
+function resetForm(){editing=null;['nc','nn','np','nd'].forEach(i=>$(i).value='');$('nc').disabled=false;$('formTitle').textContent='Add new item';$('saveBtn').textContent='Save item';$('cancelEdit').style.display='none'}
+function saveItem(){
+  const c=$('nc').value.trim(),n=$('nn').value.trim(),p=parseFloat($('np').value),d=parseFloat($('nd').value)||0;
+  if(!c||!n||isNaN(p)||p<0){toast('Item code, name and price are required');return}
+  if(d<0||d>100){toast('Discount must be between 0 and 100');return}
+  if(!editing&&items[c]&&!confirm('This code already exists. Replace it?'))return;
+  items[c]={name:n,price:p,disc:d};store('pos_items',items);toast(editing?'Item updated':'Item saved');resetForm();renderItems()}
+function editItem(k){const it=items[k];editing=k;$('nc').value=k;$('nc').disabled=true;$('nn').value=it.name;$('np').value=it.price;$('nd').value=it.disc||'';
+  $('formTitle').textContent='Edit item';$('saveBtn').textContent='Update item';$('cancelEdit').style.display='';window.scrollTo({top:0,behavior:'smooth'})}
+function delItem(k){if(confirm('Delete '+items[k].name+'?')){delete items[k];store('pos_items',items);renderItems()}}
+function renderItems(){
+  const q=$('search').value.trim().toLowerCase();
+  const ks=Object.keys(items).filter(k=>!q||k.toLowerCase().includes(q)||items[k].name.toLowerCase().includes(q)).sort((a,b)=>items[a].name.localeCompare(items[b].name));
+  $('itemCount').textContent='('+Object.keys(items).length+')';
+  $('itemList').innerHTML=ks.length?ks.map(k=>{const i=items[k],e=esc(k).replace(/'/g,'&#39;');return`<div class="line row"><div class="sp"><b>${esc(i.name)}</b><div class="mute">${esc(k)} · ${fmt(i.price)}${i.disc?' · '+i.disc+'% off':''}</div></div><button class="s" data-k="${e}" onclick="editItem(this.dataset.k)">Edit</button><button class="s d" data-k="${e}" onclick="delItem(this.dataset.k)">Delete</button></div>`}).join(''):'<p class="mute" style="margin-bottom:0">No items found.</p>'}
+
+/* print */
+const BT_SERVICES=['000018f0-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000ff00-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000fee7-0000-1000-8000-00805f9b34fb','0000ae00-0000-1000-8000-00805f9b34fb'];
+let btDev=null,btChar=null;
+function btStatus(){$('btState').textContent=btChar?'Connected: '+(btDev.name||'printer'):(btDev?'Disconnected: '+(btDev.name||'printer'):'Not connected')}
+async function btOpen(){
+  const srv=await btDev.gatt.connect();btChar=null;
+  for(const sv of await srv.getPrimaryServices()){
+    for(const c of await sv.getCharacteristics()){if(c.properties.write||c.properties.writeWithoutResponse){btChar=c;break}}
+    if(btChar)break}
+  if(!btChar)throw new Error('No print channel found. This may be a Classic Bluetooth printer.');
+  btStatus()}
+async function btConnect(){
+  if(!navigator.bluetooth){toast('Direct Bluetooth printing is not available here. Use Print bill.');return}
+  try{
+    btDev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:BT_SERVICES});
+    btDev.addEventListener('gattserverdisconnected',()=>{btChar=null;btStatus()});
+    await btOpen();toast('Printer connected')
+  }catch(e){toast('Could not connect: '+(e.message||e))}}
+async function btSend(bytes){
+  const withResp=btChar.properties.write,size=withResp?160:20;
+  for(let i=0;i<bytes.length;i+=size){
+    const part=bytes.slice(i,i+size);
+    if(withResp)await btChar.writeValueWithResponse(part);else await btChar.writeValueWithoutResponse(part);
+    await new Promise(r=>setTimeout(r,20))}}
+
+function escpos(D){
+  const w=cfg.w===80?48:32,b=[],P=(...a)=>b.push(...a);
+  const T=t=>{t=String(t).replace(/[^\x20-\x7E\n]/g,'?');for(const ch of t)b.push(ch.charCodeAt(0))};
+  const L=t=>T(t+'\n'),al=n=>P(0x1B,0x61,n),line=()=>L('-'.repeat(w));
+  const lr=(a,r)=>{a=String(a);r=String(r);const sp=w-a.length-r.length;return sp>0?a+' '.repeat(sp)+r:a.slice(0,Math.max(1,w-r.length-1))+' '+r};
+  const wrap=t=>{const o=[];t=String(t);while(t.length>w){o.push(t.slice(0,w));t=t.slice(w)}o.push(t);return o};
+  const k=D.k;
+  P(0x1B,0x40);al(1);P(0x1D,0x21,0x11,0x1B,0x45,1);L(cfg.name||'Shop');P(0x1D,0x21,0,0x1B,0x45,0);
+  if(cfg.addr)wrap(cfg.addr).forEach(x=>L(x));
+  if(cfg.tel)L('Tel: '+cfg.tel);
+  al(0);line();
+  L(lr('Receipt #: '+D.no,D.d.toLocaleDateString()));
+  L(lr('',D.d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})));
+  line();L(lr('Item','Amount'));line();
+  D.cart.forEach(c=>{wrap(c.name).forEach(x=>L(x));L(lr(c.qty+' x '+m2(c.price)+(c.disc?' (-'+c.disc+'%)':''),m2(c.net)))});
+  line();L(lr('Subtotal',m2(k.gross)));
+  if(k.lineDisc>0)L(lr('Item discounts','-'+m2(k.lineDisc)));
+  if(k.bill>0)L(lr('Bill discount','-'+m2(k.bill)));
+  line();P(0x1B,0x45,1,0x1D,0x21,0x01);L(lr('TOTAL','Rs '+m2(k.total)));P(0x1D,0x21,0,0x1B,0x45,0);
+  if(!isNaN(D.cash)&&D.cash>=k.total){L(lr('Cash',m2(D.cash)));L(lr('Balance',m2(D.cash-k.total)))}
+  if(k.disc>0){line();al(1);L('You saved Rs '+m2(k.disc)+' today!')}
+  line();al(1);String(cfg.foot).split('\n').forEach(x=>wrap(x).forEach(y=>L(y)));
+  P(0x1B,0x64,4,0x1D,0x56,0x42,0);
+  return new Uint8Array(b)}
+async function btTest(){
+  if(!btDev){toast('Connect the printer first');return}
+  try{if(!btChar||!btDev.gatt.connected)await btOpen();
+    const e=new TextEncoder();await btSend(new Uint8Array([0x1B,0x40,0x1B,0x61,1,...e.encode((cfg.name||'Test print')+'\nPrinter connected OK\n'),0x1B,0x64,4]));toast('Test sent')
+  }catch(err){toast('Print failed: '+(err.message||err))}}
+
+function htmlReceipt(D){
+  const k=D.k,d=D.d,R=(a,b,cl='')=>`<div class="r ${cl}"><span>${a}</span><span>${b}</span></div>`;
+  let h=`<div class="c"><div class="big">${esc(cfg.name||'Shop')}</div>${cfg.addr?esc(cfg.addr)+'<br>':''}${cfg.tel?'Tel: '+esc(cfg.tel):''}</div><hr>
+   ${R('Receipt #: '+D.no,d.toLocaleDateString())}${R('',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))}<hr>${R('Item','Amount')}<hr>`;
+  D.cart.forEach(c=>{h+=`<div>${esc(c.name)}</div>`+R(`${c.qty} x ${m2(c.price)}${c.disc?' (-'+c.disc+'%)':''}`,m2(c.net))});
+  h+=`<hr>${R('Subtotal',m2(k.gross))}`;
+  if(k.lineDisc>0)h+=R('Item discounts','-'+m2(k.lineDisc));
+  if(k.bill>0)h+=R('Bill discount','-'+m2(k.bill));
+  h+=`<hr>${R('TOTAL','Rs '+m2(k.total),'tt')}`;
+  if(!isNaN(D.cash)&&D.cash>=k.total)h+=R('Cash',m2(D.cash))+R('Balance',m2(D.cash-k.total));
+  if(k.disc>0)h+=`<hr><div class="c">You saved Rs ${m2(k.disc)} today!</div>`;
+  return h+`<hr><div class="c">${esc(cfg.foot).replace(/\n/g,'<br>')}</div><br>`}
+
+async function printBill(){
+  if(!cart.length){toast('The bill is empty');return}
+  const D={k:calc(),d:new Date(),no:String(cfg.no).padStart(5,'0'),cash:parseFloat($('cash').value),cart:cart.map(c=>({...c}))};
+  if(btDev){
+    try{if(!btChar||!btDev.gatt.connected)await btOpen();await btSend(escpos(D))}
+    catch(e){toast('Print failed: '+(e.message||e));return}
+  }else{
+    $('receipt').innerHTML=htmlReceipt(D);stopScan();setTimeout(()=>window.print(),150)}
+  cfg.no++;store('pos_cfg',cfg);fillSettings()}
+
+load();render();
+</script>
+</body>
+</html>
