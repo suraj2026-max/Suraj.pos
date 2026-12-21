@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SDMax POS</title>
-<script src="html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
 :root{--paper:#f6f3ec;--ink:#17202a;--mute:#6b7280;--line:#d9d4c7;--accent:#0b6e4f;--warn:#b42318;--card:#fffdf8}
 *{box-sizing:border-box}
@@ -58,6 +58,12 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
   <nav><button id="t1" class="on" onclick="tab(1)">Bill</button><button id="t2" onclick="tab(2)">Items</button><button id="t3" onclick="tab(3)">Settings</button></nav>
 </header>
 <div id="toast"></div>
+<div id="dlg" class="hide" style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:center;justify-content:center;padding:20px">
+  <div class="card" style="max-width:340px;width:100%;margin:0">
+    <p id="dlgMsg" style="margin-top:0"></p>
+    <div class="row"><button class="s sp" onclick="dlgDone(false)">Cancel</button><button class="p sp" onclick="dlgDone(true)">Confirm</button></div>
+  </div>
+</div>
 
 <!-- BILL -->
 <main id="v1">
@@ -154,6 +160,9 @@ function title(){$('shopTitle').textContent=cfg.name||'SDMax'}
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),1800)}
 function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator();o.frequency.value=880;o.connect(c.destination);o.start();setTimeout(()=>{o.stop();c.close()},90)}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
+let dlgCb=null;
+function ask(msg,cb){$('dlgMsg').textContent=msg;dlgCb=cb;$('dlg').classList.remove('hide')}
+function dlgDone(ok){$('dlg').classList.add('hide');const f=dlgCb;dlgCb=null;if(ok&&f)f()}
 function tab(n){[1,2,3].forEach(i=>{$('v'+i).classList.toggle('hide',i!==n);$('t'+i).classList.toggle('on',i===n)});
   $('bar').classList.toggle('hide',n!==1);if(n!==1)stopScan();if(n===2)renderItems()}
 
@@ -212,7 +221,7 @@ function render(){
   $('barTot').textContent=fmt(k.total);
   $('cnt').textContent=cart.reduce((a,c)=>a+c.qty,0)+' items'}
 function qty(i,d){cart[i].qty+=d;if(cart[i].qty<1)cart.splice(i,1);render()}
-function clearBill(){if(!cart.length)return;if(confirm('Clear the current bill?')){cart=[];$('bd').value=0;$('cash').value='';render()}}
+function clearBill(){if(!cart.length)return;ask('Clear the current bill?',()=>{cart=[];$('bd').value=0;$('cash').value='';render()})}
 
 /* items */
 function resetForm(){editing=null;['nc','nn','np','nd'].forEach(i=>$(i).value='');$('nc').disabled=false;$('formTitle').textContent='Add new item';$('saveBtn').textContent='Save item';$('cancelEdit').style.display='none'}
@@ -220,11 +229,11 @@ function saveItem(){
   const c=$('nc').value.trim(),n=$('nn').value.trim(),p=parseFloat($('np').value),d=parseFloat($('nd').value)||0;
   if(!c||!n||isNaN(p)||p<0){toast('Item code, name and price are required');return}
   if(d<0||d>100){toast('Discount must be between 0 and 100');return}
-  if(!editing&&items[c]&&!confirm('This code already exists. Replace it?'))return;
-  items[c]={name:n,price:p,disc:d};store('pos_items',items);toast(editing?'Item updated':'Item saved');resetForm();renderItems()}
+  const doSave=()=>{items[c]={name:n,price:p,disc:d};store('pos_items',items);toast(editing?'Item updated':'Item saved');resetForm();renderItems()};
+  if(!editing&&items[c])ask('This code already exists. Replace it?',doSave);else doSave()}
 function editItem(k){const it=items[k];editing=k;$('nc').value=k;$('nc').disabled=true;$('nn').value=it.name;$('np').value=it.price;$('nd').value=it.disc||'';
   $('formTitle').textContent='Edit item';$('saveBtn').textContent='Update item';$('cancelEdit').style.display='';window.scrollTo({top:0,behavior:'smooth'})}
-function delItem(k){if(confirm('Delete '+items[k].name+'?')){delete items[k];store('pos_items',items);renderItems()}}
+function delItem(k){ask('Delete '+items[k].name+'?',()=>{delete items[k];store('pos_items',items);renderItems()})}
 function renderItems(){
   const q=$('search').value.trim().toLowerCase();
   const ks=Object.keys(items).filter(k=>!q||k.toLowerCase().includes(q)||items[k].name.toLowerCase().includes(q)).sort((a,b)=>items[a].name.localeCompare(items[b].name));
